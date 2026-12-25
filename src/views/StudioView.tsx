@@ -89,12 +89,77 @@ export const StudioView: React.FC<StudioViewProps> = ({
   const [editorialSerif, setEditorialSerif] = useState(true);
   const [tagInput, setTagInput] = useState('');
   const [sourceInput, setSourceInput] = useState('');
+  const [draftTitle, setDraftTitle] = useState('');
+  const [draftContent, setDraftContent] = useState('');
+  const [draftRepoUrl, setDraftRepoUrl] = useState('');
   const [wikiSuggest, setWikiSuggest] = useState<{ open: boolean; query: string }>({
     open: false,
     query: '',
   });
 
   const textareaRef = useRef<HTMLTextAreaElement>(null);
+  const loadedNoteIdRef = useRef<string | undefined>(undefined);
+  const lastSavedUpdatedAtRef = useRef<string | undefined>(undefined);
+  const saveTimerRef = useRef<number | null>(null);
+  const pendingDraftRef = useRef<{
+    noteId: string;
+    title?: string;
+    content?: string;
+    repoOrDataUrl?: string;
+    baseProvenance?: Note['provenance'];
+  } | null>(null);
+
+  const flushDraftSave = () => {
+    if (saveTimerRef.current !== null) {
+      window.clearTimeout(saveTimerRef.current);
+      saveTimerRef.current = null;
+    }
+    const pending = pendingDraftRef.current;
+    if (!pending) return;
+    pendingDraftRef.current = null;
+
+    const nowIso = new Date().toISOString();
+    lastSavedUpdatedAtRef.current = nowIso;
+    const patch: Partial<Note> = { updatedAt: nowIso };
+    if (pending.title !== undefined) patch.title = pending.title;
+    if (pending.content !== undefined) patch.content = pending.content;
+    if (pending.repoOrDataUrl !== undefined) {
+      patch.provenance = {
+        sources: pending.baseProvenance?.sources ?? [],
+        sessionId: pending.baseProvenance?.sessionId,
+        repoOrDataUrl: pending.repoOrDataUrl || undefined,
+      };
+    }
+    void db.notes.update(pending.noteId, patch);
+  };
+
+  const scheduleDraftSave = (
+    note: Note,
+    patch: { title?: string; content?: string; repoOrDataUrl?: string }
+  ) => {
+    if (pendingDraftRef.current && pendingDraftRef.current.noteId !== note.id) {
+      flushDraftSave();
+    }
+    pendingDraftRef.current = {
+      ...(pendingDraftRef.current ?? { noteId: note.id }),
+      noteId: note.id,
+      baseProvenance: note.provenance,
+      ...patch,
+    };
+    if (saveTimerRef.current !== null) {
+      window.clearTimeout(saveTimerRef.current);
+    }
+    saveTimerRef.current = window.setTimeout(() => {
+      flushDraftSave();
+    }, 350);
+  };
+
+  useEffect(() => {
+    return () => {
+      flushDraftSave();
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   useEffect(() => {
     if (initialNoteId) {
@@ -112,6 +177,34 @@ export const StudioView: React.FC<StudioViewProps> = ({
     () => notes.find((n) => n.id === selectedId),
     [notes, selectedId]
   );
+
+  // Sync local synchronous editor state when switching notes or receiving a remote cloud update
+  useEffect(() => {
+    if (!activeNote) {
+      loadedNoteIdRef.current = undefined;
+      return;
+    }
+    const isDifferentNote = loadedNoteIdRef.current !== activeNote.id;
+    const isExternalUpdate =
+      !isDifferentNote &&
+      pendingDraftRef.current === null &&
+      activeNote.updatedAt !== lastSavedUpdatedAtRef.current;
+
+    if (isDifferentNote) {
+      flushDraftSave();
+      loadedNoteIdRef.current = activeNote.id;
+      lastSavedUpdatedAtRef.current = activeNote.updatedAt;
+      setDraftTitle(activeNote.title);
+      setDraftContent(activeNote.content);
+      setDraftRepoUrl(activeNote.provenance?.repoOrDataUrl ?? '');
+    } else if (isExternalUpdate) {
+      lastSavedUpdatedAtRef.current = activeNote.updatedAt;
+      setDraftTitle(activeNote.title);
+      setDraftContent(activeNote.content);
+      setDraftRepoUrl(activeNote.provenance?.repoOrDataUrl ?? '');
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [activeNote]);
 
   const existingNoteTitles = useMemo(
     () => new Set(notes.map((n) => n.title.toLowerCase())),
@@ -143,15 +236,15 @@ export const StudioView: React.FC<StudioViewProps> = ({
         linkedCards: [],
       };
     }
-    const targetLower = activeNote.title.toLowerCase();
+    const targetLower = draftTitle.toLowerCase();
     const bl = notes.filter(
       (n) =>
         n.id !== activeNote.id &&
         extractWikilinks(n.content).some((l) => l.toLowerCase() === targetLower)
     );
-    const out = extractWikilinks(activeNote.content);
-    const hd = extractHeadings(activeNote.content);
-    const inlineC = extractInlineCards(activeNote.content);
+    const out = extractWikilinks(draftContent);
+    const hd = extractHeadings(draftContent);
+    const inlineC = extractInlineCards(draftContent);
     const lc = flashcards.filter((c) => c.sourceNoteId === activeNote.id);
     return {
       backlinks: bl,
@@ -160,9 +253,10 @@ export const StudioView: React.FC<StudioViewProps> = ({
       detectedInlineCards: inlineC,
       linkedCards: lc,
     };
-  }, [activeNote, notes, flashcards]);
+  }, [activeNote, draftTitle, draftContent, notes, flashcards]);
 
   const selectNote = (id: string) => {
+    flushDraftSave();
     setSelectedId(id);
     onSelectNoteChange?.(id);
     db.notes.update(id, { lastOpenedAt: new Date().toISOString() });
@@ -206,14 +300,21 @@ export const StudioView: React.FC<StudioViewProps> = ({
 
   const updateActive = async (patch: Partial<Note>) => {
     if (!activeNote) return;
+    const nowIso = new Date().toISOString();
+    lastSavedUpdatedAtRef.current = nowIso;
     await db.notes.update(activeNote.id, {
       ...patch,
-      updatedAt: new Date().toISOString(),
+      updatedAt: nowIso,
     });
   };
 
   const deleteActive = async () => {
     if (!activeNote) return;
+    if (saveTimerRef.current !== null) {
+      window.clearTimeout(saveTimerRef.current);
+      saveTimerRef.current = null;
+    }
+    pendingDraftRef.current = null;
     const idToDelete = activeNote.id;
     const next = notes.find((n) => n.id !== idToDelete);
     await db.notes.delete(idToDelete);
@@ -225,14 +326,16 @@ export const StudioView: React.FC<StudioViewProps> = ({
     if (!activeNote) return;
     const el = textareaRef.current;
     if (!el) {
-      updateActive({ content: activeNote.content + snippet });
+      const next = draftContent + snippet;
+      setDraftContent(next);
+      scheduleDraftSave(activeNote, { content: next });
       return;
     }
     const start = el.selectionStart;
     const end = el.selectionEnd;
-    const nextContent =
-      activeNote.content.slice(0, start) + snippet + activeNote.content.slice(end);
-    updateActive({ content: nextContent });
+    const nextContent = draftContent.slice(0, start) + snippet + draftContent.slice(end);
+    setDraftContent(nextContent);
+    scheduleDraftSave(activeNote, { content: nextContent });
     requestAnimationFrame(() => {
       el.focus();
       const pos = start + snippet.length;
@@ -240,8 +343,14 @@ export const StudioView: React.FC<StudioViewProps> = ({
     });
   };
 
+  const handleTitleChange = (val: string) => {
+    setDraftTitle(val);
+    if (activeNote) scheduleDraftSave(activeNote, { title: val });
+  };
+
   const handleContentChange = (val: string) => {
-    updateActive({ content: val });
+    setDraftContent(val);
+    if (activeNote) scheduleDraftSave(activeNote, { content: val });
     const el = textareaRef.current;
     if (!el) return;
     const beforeCursor = val.slice(0, el.selectionStart);
@@ -257,10 +366,12 @@ export const StudioView: React.FC<StudioViewProps> = ({
     if (!activeNote || !textareaRef.current) return;
     const el = textareaRef.current;
     const pos = el.selectionStart;
-    const before = activeNote.content.slice(0, pos);
-    const after = activeNote.content.slice(pos);
+    const before = draftContent.slice(0, pos);
+    const after = draftContent.slice(pos);
     const replaced = before.replace(/\[\[([^\]\n]*)$/, `[[${title}]]`);
-    updateActive({ content: replaced + after });
+    const nextContent = replaced + after;
+    setDraftContent(nextContent);
+    scheduleDraftSave(activeNote, { content: nextContent });
     setWikiSuggest({ open: false, query: '' });
     requestAnimationFrame(() => {
       el.focus();
@@ -324,9 +435,10 @@ export const StudioView: React.FC<StudioViewProps> = ({
 
   const exportMarkdown = () => {
     if (!activeNote) return;
+    flushDraftSave();
     const frontmatter = [
       '---',
-      `title: "${activeNote.title.replace(/"/g, '\\"')}"`,
+      `title: "${draftTitle.replace(/"/g, '\\"')}"`,
       `type: ${activeNote.type}`,
       `maturity: ${activeNote.maturity}`,
       `tags: [${activeNote.tags.join(', ')}]`,
@@ -334,11 +446,11 @@ export const StudioView: React.FC<StudioViewProps> = ({
       '---',
       '',
     ].join('\n');
-    const safeName = activeNote.title
+    const safeName = draftTitle
       .toLowerCase()
       .replace(/[^a-z0-9]+/gi, '-')
       .replace(/^-|-$/g, '');
-    downloadTextFile(`${safeName || 'nota'}.md`, frontmatter + activeNote.content, 'text/markdown;charset=utf-8');
+    downloadTextFile(`${safeName || 'nota'}.md`, frontmatter + draftContent, 'text/markdown;charset=utf-8');
     pushToast('Exportado em Markdown (.md)', 'Compatível com Obsidian e editores locais.', 'success');
   };
 
@@ -365,8 +477,14 @@ export const StudioView: React.FC<StudioViewProps> = ({
   const wipLimit = settings?.wipLimit ?? 5;
   const activeWipCount = useMemo(() => notes.filter(isActiveWipNote).length, [notes]);
   const atomicHealth = useMemo(
-    () => (activeNote ? evaluateAtomicHealth(activeNote, backlinks.length) : null),
-    [activeNote, backlinks.length]
+    () =>
+      activeNote
+        ? evaluateAtomicHealth(
+            { ...activeNote, title: draftTitle, content: draftContent },
+            backlinks.length
+          )
+        : null,
+    [activeNote, draftTitle, draftContent, backlinks.length]
   );
 
   const handlePipelineChange = async (stage: PipelineStage) => {
@@ -509,8 +627,9 @@ export const StudioView: React.FC<StudioViewProps> = ({
           <div className="border-b border-[var(--border-subtle)] px-4 py-3 space-y-2.5">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <input
-                value={activeNote.title}
-                onChange={(e) => updateActive({ title: e.target.value })}
+                value={draftTitle}
+                onChange={(e) => handleTitleChange(e.target.value)}
+                onBlur={flushDraftSave}
                 className="min-w-[200px] flex-1 bg-transparent text-lg font-bold tracking-tight text-[var(--text-primary)] outline-none"
                 placeholder="Título do documento..."
               />
@@ -687,7 +806,7 @@ export const StudioView: React.FC<StudioViewProps> = ({
               </div>
 
               <span className="ml-auto text-[11px] text-[var(--text-muted)]">
-                {countWords(activeNote.content)} palavras
+                {countWords(draftContent)} palavras
               </span>
             </div>
 
@@ -724,8 +843,9 @@ export const StudioView: React.FC<StudioViewProps> = ({
               >
                 <textarea
                   ref={textareaRef}
-                  value={activeNote.content}
+                  value={draftContent}
                   onChange={(e) => handleContentChange(e.target.value)}
+                  onBlur={flushDraftSave}
                   spellCheck={false}
                   placeholder="Escreva em Markdown + LaTeX ($...$, $$...$$), :::theorem, :::proof, [[Wikilinks]]..."
                   className="font-mono-code h-full w-full resize-none bg-transparent p-5 text-[13px] leading-relaxed text-[var(--text-primary)] outline-none"
@@ -759,7 +879,7 @@ export const StudioView: React.FC<StudioViewProps> = ({
                 }`}
               >
                 <RichMathView
-                  content={activeNote.content}
+                  content={draftContent}
                   editorialSerif={editorialSerif}
                   existingNoteTitles={existingNoteTitles}
                   onWikilinkClick={handleWikilinkClick}
@@ -877,16 +997,12 @@ export const StudioView: React.FC<StudioViewProps> = ({
               </button>
             </form>
             <input
-              value={activeNote.provenance?.repoOrDataUrl ?? ''}
-              onChange={(e) =>
-                updateActive({
-                  provenance: {
-                    sources: activeNote.provenance?.sources ?? [],
-                    sessionId: activeNote.provenance?.sessionId,
-                    repoOrDataUrl: e.target.value || undefined,
-                  },
-                })
-              }
+              value={draftRepoUrl}
+              onChange={(e) => {
+                setDraftRepoUrl(e.target.value);
+                scheduleDraftSave(activeNote, { repoOrDataUrl: e.target.value });
+              }}
+              onBlur={flushDraftSave}
               placeholder="URL de código / dados (opcional)"
               className="w-full rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-2 py-1 text-[11px] outline-none"
             />
