@@ -383,7 +383,12 @@ export async function syncNow(options: { silent?: boolean; forceFullPull?: boole
         );
       }
     } catch (err) {
-      const msg = err instanceof Error ? err.message : 'Falha na sincronização';
+      const msg =
+        err instanceof Error
+          ? err.message
+          : typeof err === 'object' && err !== null && 'message' in err
+          ? String((err as { message: unknown }).message)
+          : 'Falha na sincronização';
       await refreshPendingCount();
       emitStatus({ phase: 'error', lastError: msg });
       if (!options.silent) {
