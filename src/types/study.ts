@@ -237,6 +237,7 @@ export interface AppSettings {
   lastStaleReminderDate?: string;
   energyLevel?: EnergyLevel;
   wipLimit?: number;
+  demoSeedCompleted?: boolean;
 }
 
 export type GuidedSessionPhase =

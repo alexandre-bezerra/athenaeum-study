@@ -13,6 +13,7 @@ import {
   Settings,
   ShieldCheck,
   Sliders,
+  Trash2,
   Upload,
 } from 'lucide-react';
 import { useLiveQuery } from 'dexie-react-hooks';
@@ -38,6 +39,7 @@ export const SettingsView: React.FC = () => {
   const settings = useLiveQuery(() => db.settings.get('default'), []);
   const fileInputRef = useRef<HTMLInputElement>(null);
   const [syncState, setSyncState] = useState<SyncStatusState>(getSyncStatus());
+  const [confirmWipeAll, setConfirmWipeAll] = useState(false);
 
   useEffect(() => {
     return subscribeSyncStatus(setSyncState);
@@ -168,6 +170,37 @@ export const SettingsView: React.FC = () => {
     pushToast('Todas as notas exportadas em Markdown!', undefined, 'success');
   };
 
+  const handleStartFromScratch = async () => {
+    const tablesToClear = [
+      db.subjects,
+      db.topics,
+      db.notes,
+      db.readings,
+      db.questions,
+      db.flashcards,
+      db.reviewLogs,
+      db.scheduleBlocks,
+      db.studySessions,
+      db.guidedSessions,
+      db.gaps,
+      db.ritualLogs,
+    ];
+    // Delete record-by-record so Dexie hooks record tombstones and sync deletions to Supabase cleanly!
+    for (const tbl of tablesToClear) {
+      const keys = await tbl.toCollection().primaryKeys();
+      for (const k of keys) {
+        await tbl.delete(String(k));
+      }
+    }
+    await db.settings.update('default', { demoSeedCompleted: true });
+    setConfirmWipeAll(false);
+    pushToast(
+      'Base limpa com sucesso!',
+      'Todos os exemplos foram removidos e não serão recriados ao recarregar.',
+      'success'
+    );
+  };
+
   const handleResetDemo = async () => {
     await runWithoutSyncTracking(async () => {
       await db.transaction(
@@ -203,6 +236,7 @@ export const SettingsView: React.FC = () => {
           await db.syncLedger.clear();
         }
       );
+      await db.settings.update('default', { demoSeedCompleted: false });
       await ensureSeedData();
     });
     pushToast('Base local restaurada para os exemplos iniciais!', 'Seus dados na nuvem permanecem intactos.', 'info');
@@ -518,10 +552,39 @@ export const SettingsView: React.FC = () => {
             Exportar Cofre de Notas (.md)
           </button>
 
+          {!confirmWipeAll ? (
+            <button
+              type="button"
+              onClick={() => setConfirmWipeAll(true)}
+              className="inline-flex items-center gap-2 rounded-xl border border-rose-500/35 bg-rose-500/10 px-4 py-2 text-xs font-semibold text-rose-400 hover:bg-rose-500/20 cursor-pointer"
+            >
+              <Trash2 className="h-4 w-4" />
+              Limpar Tudo (Começar do Zero)
+            </button>
+          ) : (
+            <div className="inline-flex items-center gap-2 rounded-xl border border-rose-500 bg-rose-500/15 px-3 py-1.5 text-xs">
+              <span className="font-semibold text-rose-400">Apagar todos os dados?</span>
+              <button
+                type="button"
+                onClick={handleStartFromScratch}
+                className="rounded-lg bg-rose-600 px-2.5 py-1 font-bold text-white hover:bg-rose-500 cursor-pointer"
+              >
+                Sim, zerar
+              </button>
+              <button
+                type="button"
+                onClick={() => setConfirmWipeAll(false)}
+                className="rounded-lg px-2 py-1 text-[var(--text-secondary)] hover:text-[var(--text-primary)] cursor-pointer"
+              >
+                Cancelar
+              </button>
+            </div>
+          )}
+
           <button
             type="button"
             onClick={handleResetDemo}
-            className="inline-flex items-center gap-2 rounded-xl border border-rose-500/35 bg-rose-500/10 px-4 py-2 text-xs font-semibold text-rose-400 hover:bg-rose-500/20 cursor-pointer"
+            className="inline-flex items-center gap-2 rounded-xl border border-[var(--border-strong)] bg-[var(--bg-elevated)] px-4 py-2 text-xs font-semibold text-[var(--text-secondary)] hover:text-[var(--text-primary)] cursor-pointer"
           >
             <RotateCcw className="h-4 w-4" />
             Restaurar Dados de Exemplo

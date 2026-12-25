@@ -3,13 +3,18 @@ import {
   Activity,
   AlertTriangle,
   BarChart3,
+  BookMarked,
+  Check,
   CheckCircle2,
   FolderPlus,
   Gauge,
+  Pencil,
   Plus,
   Sparkles,
   Target,
+  Trash2,
   TrendingUp,
+  X,
 } from 'lucide-react';
 import { useLiveQuery } from 'dexie-react-hooks';
 import {
@@ -56,6 +61,13 @@ export const RetrospectiveView: React.FC = () => {
   const [addingTopicFor, setAddingTopicFor] = useState<string | null>(null);
   const [newTopicName, setNewTopicName] = useState('');
   const [newTopicImp, setNewTopicImp] = useState<1 | 2 | 3 | 4 | 5>(4);
+
+  // Subject edit / delete confirmation state
+  const [editingSubId, setEditingSubId] = useState<string | null>(null);
+  const [editSubName, setEditSubName] = useState('');
+  const [editSubCode, setEditSubCode] = useState('');
+  const [editSubHours, setEditSubHours] = useState(5);
+  const [confirmDeleteSubId, setConfirmDeleteSubId] = useState<string | null>(null);
 
   const now = new Date();
 
@@ -220,6 +232,75 @@ export const RetrospectiveView: React.FC = () => {
     setNewTopicName('');
     setAddingTopicFor(null);
     pushToast('Assunto adicionado à matriz!', undefined, 'success');
+  };
+
+  const handleSaveSubjectEdit = async (subId: string) => {
+    if (!editSubName.trim()) return;
+    await db.subjects.update(subId, {
+      name: editSubName.trim(),
+      code: editSubCode.trim().toUpperCase() || 'EST-100',
+      targetHoursPerWeek: Math.max(1, editSubHours),
+    });
+    setEditingSubId(null);
+    pushToast('Disciplina atualizada!', undefined, 'success');
+  };
+
+  const handleDeleteSubject = async (subId: string, subName: string) => {
+    // Delete subject + its topics one by one so Cloud Sync records tombstones cleanly
+    const subTopics = await db.topics.where('subjectId').equals(subId).toArray();
+    const topicIds = new Set(subTopics.map((t) => t.id));
+    for (const t of subTopics) {
+      await db.topics.delete(t.id);
+    }
+
+    // Safely unlink references in notes, readings, flashcards, scheduleBlocks, sessions, gaps
+    const allNotes = await db.notes.where('subjectId').equals(subId).toArray();
+    for (const n of allNotes) {
+      await db.notes.update(n.id, { subjectId: undefined, topicId: undefined });
+    }
+    const allReadings = await db.readings.where('subjectId').equals(subId).toArray();
+    for (const r of allReadings) {
+      await db.readings.update(r.id, { subjectId: undefined });
+    }
+    const allCards = await db.flashcards.where('subjectId').equals(subId).toArray();
+    for (const c of allCards) {
+      await db.flashcards.update(c.id, { subjectId: undefined, topicId: undefined });
+    }
+    const allBlocks = await db.scheduleBlocks.where('subjectId').equals(subId).toArray();
+    for (const b of allBlocks) {
+      await db.scheduleBlocks.update(b.id, { subjectId: undefined });
+    }
+    const allSessions = await db.studySessions.where('subjectId').equals(subId).toArray();
+    for (const s of allSessions) {
+      await db.studySessions.update(s.id, { subjectId: undefined, topicId: undefined });
+    }
+    const allGaps = await db.gaps.where('subjectId').equals(subId).toArray();
+    for (const g of allGaps) {
+      await db.gaps.update(g.id, { subjectId: undefined, topicId: undefined });
+    }
+    const allQuestions = await db.questions.where('subjectId').equals(subId).toArray();
+    for (const q of allQuestions) {
+      await db.questions.update(q.id, {
+        subjectId: '',
+        topicId: q.topicId && topicIds.has(q.topicId) ? undefined : q.topicId,
+      });
+    }
+
+    await db.subjects.delete(subId);
+    await db.settings.update('default', { demoSeedCompleted: true });
+
+    if (selectedSubject === subId) setSelectedSubject('all');
+    setConfirmDeleteSubId(null);
+    pushToast(
+      `Disciplina "${subName}" excluída!`,
+      `${subTopics.length} assunto(s) removido(s). Suas notas e cards foram preservados como "Geral".`,
+      'warning'
+    );
+  };
+
+  const handleDeleteTopic = async (topicId: string, topicName: string) => {
+    await db.topics.delete(topicId);
+    pushToast(`Assunto "${topicName}" removido`, undefined, 'warning');
   };
 
   const logActiveRecallCheck = async (topicId: string, confidence: number) => {
@@ -390,6 +471,159 @@ export const RetrospectiveView: React.FC = () => {
           </div>
         </form>
       )}
+
+      {/* Manage Subjects Grid (Edit / Delete) */}
+      <section className="rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-4 space-y-3">
+        <div className="flex items-center justify-between">
+          <div className="flex items-center gap-2">
+            <BookMarked className="h-4 w-4 text-indigo-400" />
+            <h2 className="text-xs font-bold uppercase tracking-wider text-[var(--text-primary)]">
+              Gerenciar Disciplinas ({subjects.length})
+            </h2>
+          </div>
+          <span className="text-[11px] text-[var(--text-muted)]">
+            Clique para filtrar · use os ícones para renomear ou excluir
+          </span>
+        </div>
+
+        {subjects.length === 0 ? (
+          <p className="text-xs text-[var(--text-muted)]">
+            Nenhuma disciplina cadastrada. Clique em <strong>Nova Disciplina</strong> acima para criar a sua.
+          </p>
+        ) : (
+          <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2 lg:grid-cols-3">
+            {subjects.map((sub) => {
+              const topicCount = topics.filter((t) => t.subjectId === sub.id).length;
+              const isEditing = editingSubId === sub.id;
+              const isConfirming = confirmDeleteSubId === sub.id;
+
+              if (isEditing) {
+                return (
+                  <div
+                    key={sub.id}
+                    className="flex flex-col gap-2 rounded-xl border border-[var(--accent)] bg-[var(--bg-elevated)] p-3 text-xs"
+                  >
+                    <input
+                      value={editSubName}
+                      onChange={(e) => setEditSubName(e.target.value)}
+                      className="rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-2.5 py-1.5 text-xs text-[var(--text-primary)] outline-none"
+                      placeholder="Nome da disciplina"
+                    />
+                    <div className="flex items-center gap-1.5">
+                      <input
+                        value={editSubCode}
+                        onChange={(e) => setEditSubCode(e.target.value)}
+                        className="w-24 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-2 py-1 text-xs"
+                        placeholder="Código"
+                      />
+                      <input
+                        type="number"
+                        min={1}
+                        max={40}
+                        value={editSubHours}
+                        onChange={(e) => setEditSubHours(Number(e.target.value))}
+                        className="w-16 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-2 py-1 text-xs"
+                        title="Meta semanal (h)"
+                      />
+                      <button
+                        type="button"
+                        onClick={() => handleSaveSubjectEdit(sub.id)}
+                        className="ml-auto rounded-lg bg-emerald-600 p-1.5 text-white hover:bg-emerald-500 cursor-pointer"
+                        title="Salvar"
+                      >
+                        <Check className="h-3.5 w-3.5" />
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setEditingSubId(null)}
+                        className="rounded-lg border border-[var(--border-subtle)] p-1.5 text-[var(--text-muted)] cursor-pointer"
+                        title="Cancelar"
+                      >
+                        <X className="h-3.5 w-3.5" />
+                      </button>
+                    </div>
+                  </div>
+                );
+              }
+
+              return (
+                <div
+                  key={sub.id}
+                  className={`flex items-center justify-between gap-2 rounded-xl border p-3 transition ${
+                    selectedSubject === sub.id
+                      ? 'border-[var(--accent)] bg-[var(--accent-soft)]'
+                      : 'border-[var(--border-subtle)] bg-[var(--bg-elevated)]'
+                  }`}
+                >
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setSelectedSubject(selectedSubject === sub.id ? 'all' : sub.id)
+                    }
+                    className="min-w-0 flex-1 text-left cursor-pointer"
+                  >
+                    <div className="flex items-center gap-2">
+                      <span
+                        className="h-2.5 w-2.5 shrink-0 rounded-full"
+                        style={{ backgroundColor: sub.color }}
+                      />
+                      <span className="truncate text-xs font-bold text-[var(--text-primary)]">
+                        {sub.name}
+                      </span>
+                    </div>
+                    <div className="mt-0.5 pl-4 text-[11px] text-[var(--text-muted)]">
+                      {sub.code} · {topicCount} assunto{topicCount === 1 ? '' : 's'} · {sub.targetHoursPerWeek}h/sem
+                    </div>
+                  </button>
+
+                  {isConfirming ? (
+                    <div className="flex shrink-0 items-center gap-1">
+                      <button
+                        type="button"
+                        onClick={() => handleDeleteSubject(sub.id, sub.name)}
+                        className="rounded-lg bg-rose-600 px-2 py-1 text-[10px] font-bold text-white hover:bg-rose-500 cursor-pointer"
+                      >
+                        Excluir
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setConfirmDeleteSubId(null)}
+                        className="rounded-lg border border-[var(--border-subtle)] px-1.5 py-1 text-[10px] text-[var(--text-muted)] cursor-pointer"
+                      >
+                        Não
+                      </button>
+                    </div>
+                  ) : (
+                    <div className="flex shrink-0 items-center gap-1">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setEditingSubId(sub.id);
+                          setEditSubName(sub.name);
+                          setEditSubCode(sub.code);
+                          setEditSubHours(sub.targetHoursPerWeek);
+                        }}
+                        title="Editar disciplina"
+                        className="rounded-lg p-1.5 text-[var(--text-muted)] hover:bg-[var(--bg-surface)] hover:text-[var(--text-primary)] cursor-pointer"
+                      >
+                        <Pencil className="h-3.5 w-3.5" />
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setConfirmDeleteSubId(sub.id)}
+                        title="Excluir disciplina"
+                        className="rounded-lg p-1.5 text-[var(--text-muted)] hover:bg-rose-500/10 hover:text-rose-400 cursor-pointer"
+                      >
+                        <Trash2 className="h-3.5 w-3.5" />
+                      </button>
+                    </div>
+                  )}
+                </div>
+              );
+            })}
+          </div>
+        )}
+      </section>
 
       {/* Domain Cognitive Telemetry (Anti-Vanity) */}
       <section className="space-y-4">
@@ -656,6 +890,14 @@ export const RetrospectiveView: React.FC = () => {
                       >
                         <CheckCircle2 className="inline h-3 w-3 mr-0.5" />
                         Sólido
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => handleDeleteTopic(row.topic.id, row.topic.name)}
+                        title="Excluir assunto"
+                        className="ml-1 rounded-md p-1 text-[var(--text-muted)] hover:bg-rose-500/10 hover:text-rose-400 cursor-pointer"
+                      >
+                        <Trash2 className="h-3.5 w-3.5" />
                       </button>
                     </div>
                   </td>

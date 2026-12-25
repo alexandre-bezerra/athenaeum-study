@@ -38,6 +38,7 @@ async function ensureSeedDataInner(): Promise<void> {
       soundEnabled: true,
       energyLevel: 'normal',
       wipLimit: 5,
+      demoSeedCompleted: false,
     };
     await db.settings.put(defaultSettings);
   } else {
@@ -48,11 +49,16 @@ async function ensureSeedDataInner(): Promise<void> {
         wipLimit: existingSettings.wipLimit ?? 5,
       });
     }
+    // Never resurrect demo data once already initialized (prevents deleted subjects/gaps from coming back!)
+    if (existingSettings?.demoSeedCompleted) {
+      return;
+    }
   }
 
   const subjectCount = await db.subjects.count();
   if (subjectCount > 0) {
     await ensureV2SeedData();
+    await db.settings.update('default', { demoSeedCompleted: true });
     return;
   }
 
@@ -881,6 +887,7 @@ Escolhendo $\Phi(D_i) = 2 \cdot \text{size}_i - \text{cap}_i$, tanto inserções
   );
 
   await ensureV2SeedData();
+  await db.settings.update('default', { demoSeedCompleted: true });
 }
 
 async function ensureV2SeedData(): Promise<void> {
