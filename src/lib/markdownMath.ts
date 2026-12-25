@@ -172,12 +172,35 @@ export function renderInlineRichText(
   return text;
 }
 
+const MATH_ENV_START_RE =
+  /^:::(theorem|definition|lemma|proposition|corollary|proof|remark|example)(?:\s+(.*))?$/i;
+const HEADING_RE = /^(#{1,6})\s+(.+)$/;
+const HR_RE = /^(\*{3,}|-{3,}|_{3,})$/;
+const UL_RE = /^\s*[-*+]\s+/;
+const OL_RE = /^\s*\d+\.\s+/;
+
+function isBlockStarter(line: string): boolean {
+  const trimmed = line.trim();
+  if (!trimmed) return true;
+  if (trimmed.startsWith('```')) return true;
+  if (MATH_ENV_START_RE.test(trimmed)) return true;
+  if (trimmed.startsWith('$$')) return true;
+  if (HEADING_RE.test(line)) return true;
+  if (HR_RE.test(trimmed)) return true;
+  if (trimmed.startsWith('>')) return true;
+  if (UL_RE.test(line)) return true;
+  if (OL_RE.test(line)) return true;
+  return false;
+}
+
 /**
  * Full block-level Markdown + LaTeX + Theorem/Proof Callouts renderer.
+ * Guaranteed O(n) termination for any arbitrary or partially-typed input.
  */
 export function renderMarkdownMath(
   markdown: string,
-  existingNoteTitles?: Set<string>
+  existingNoteTitles?: Set<string>,
+  depth = 0
 ): string {
   const lines = markdown.replace(/\r\n/g, '\n').split('\n');
   const out: string[] = [];
@@ -185,6 +208,7 @@ export function renderMarkdownMath(
 
   let i = 0;
   while (i < lines.length) {
+    const startI = i;
     const line = lines[i];
 
     // 1. Fenced code block ```lang
@@ -196,7 +220,7 @@ export function renderMarkdownMath(
         codeLines.push(lines[i]);
         i++;
       }
-      i++; // skip closing ```
+      if (i < lines.length) i++; // skip closing ```
       out.push(
         `<pre><code class="language-${escapeHtml(lang)}">${escapeHtml(
           codeLines.join('\n')
@@ -206,7 +230,7 @@ export function renderMarkdownMath(
     }
 
     // 2. Structured Mathematical Environment :::theorem [Title] ... :::
-    const envMatch = line.trim().match(/^:::(theorem|definition|lemma|proposition|corollary|proof|remark|example)(?:\s+(.*))?$/i);
+    const envMatch = depth < 6 ? line.trim().match(MATH_ENV_START_RE) : null;
     if (envMatch) {
       const envType = envMatch[1].toLowerCase();
       const envTitle = envMatch[2]?.trim() || '';
@@ -216,8 +240,8 @@ export function renderMarkdownMath(
         bodyLines.push(lines[i]);
         i++;
       }
-      i++; // skip closing :::
-      const bodyHtml = renderMarkdownMath(bodyLines.join('\n'), existingNoteTitles);
+      if (i < lines.length) i++; // skip closing :::
+      const bodyHtml = renderMarkdownMath(bodyLines.join('\n'), existingNoteTitles, depth + 1);
       const label = MATH_ENV_LABELS[envType] || envType;
       let numberSuffix = '';
       if (envType !== 'proof' && envType !== 'remark') {
@@ -263,10 +287,10 @@ export function renderMarkdownMath(
       continue;
     }
 
-    // 4. Headings
-    const headingMatch = line.match(/^(#{1,4})\s+(.+)$/);
+    // 4. Headings (# to ######)
+    const headingMatch = line.match(HEADING_RE);
     if (headingMatch) {
-      const level = headingMatch[1].length;
+      const level = Math.min(4, headingMatch[1].length);
       const content = renderInlineRichText(headingMatch[2], existingNoteTitles);
       out.push(`<h${level}>${content}</h${level}>`);
       i++;
@@ -274,30 +298,30 @@ export function renderMarkdownMath(
     }
 
     // 5. Horizontal rule
-    if (/^(\*{3,}|-{3,}|_{3,})$/.test(line.trim())) {
+    if (HR_RE.test(line.trim())) {
       out.push('<hr />');
       i++;
       continue;
     }
 
     // 6. Blockquote
-    if (line.trim().startsWith('>')) {
+    if (line.trim().startsWith('>') && depth < 6) {
       const quoteLines: string[] = [];
       while (i < lines.length && lines[i].trim().startsWith('>')) {
         quoteLines.push(lines[i].trim().replace(/^>\s?/, ''));
         i++;
       }
       out.push(
-        `<blockquote>${renderMarkdownMath(quoteLines.join('\n'), existingNoteTitles)}</blockquote>`
+        `<blockquote>${renderMarkdownMath(quoteLines.join('\n'), existingNoteTitles, depth + 1)}</blockquote>`
       );
       continue;
     }
 
     // 7. Unordered list
-    if (/^\s*[-*+]\s+/.test(line)) {
+    if (UL_RE.test(line)) {
       const items: string[] = [];
-      while (i < lines.length && /^\s*[-*+]\s+/.test(lines[i])) {
-        const itemText = lines[i].replace(/^\s*[-*+]\s+/, '');
+      while (i < lines.length && UL_RE.test(lines[i])) {
+        const itemText = lines[i].replace(UL_RE, '');
         items.push(`<li>${renderInlineRichText(itemText, existingNoteTitles)}</li>`);
         i++;
       }
@@ -306,10 +330,10 @@ export function renderMarkdownMath(
     }
 
     // 8. Ordered list
-    if (/^\s*\d+\.\s+/.test(line)) {
+    if (OL_RE.test(line)) {
       const items: string[] = [];
-      while (i < lines.length && /^\s*\d+\.\s+/.test(lines[i])) {
-        const itemText = lines[i].replace(/^\s*\d+\.\s+/, '');
+      while (i < lines.length && OL_RE.test(lines[i])) {
+        const itemText = lines[i].replace(OL_RE, '');
         items.push(`<li>${renderInlineRichText(itemText, existingNoteTitles)}</li>`);
         i++;
       }
@@ -323,23 +347,19 @@ export function renderMarkdownMath(
       continue;
     }
 
-    // 10. Paragraph
-    const paraLines: string[] = [];
-    while (
-      i < lines.length &&
-      lines[i].trim() !== '' &&
-      !lines[i].trim().startsWith('#') &&
-      !lines[i].trim().startsWith('```') &&
-      !lines[i].trim().startsWith(':::') &&
-      !lines[i].trim().startsWith('$$') &&
-      !lines[i].trim().startsWith('>') &&
-      !/^\s*[-*+]\s+/.test(lines[i]) &&
-      !/^\s*\d+\.\s+/.test(lines[i])
-    ) {
+    // 10. Paragraph (always consumes at least the current line to guarantee termination)
+    const paraLines: string[] = [lines[i]];
+    i++;
+    while (i < lines.length && !isBlockStarter(lines[i])) {
       paraLines.push(lines[i]);
       i++;
     }
     out.push(`<p>${renderInlineRichText(paraLines.join(' '), existingNoteTitles)}</p>`);
+
+    // Final safety invariant: never stall on the same index
+    if (i === startI) {
+      i++;
+    }
   }
 
   return out.join('\n');
