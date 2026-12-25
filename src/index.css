@@ -1,0 +1,282 @@
+@import "tailwindcss";
+@import "katex/dist/katex.min.css";
+
+@custom-variant dark (&:where(.dark, .dark *));
+
+:root {
+  --bg-app: #f7f6f2;
+  --bg-surface: #ffffff;
+  --bg-elevated: #f0eee7;
+  --bg-hover: #eae7de;
+  --border-subtle: #e5e1d8;
+  --border-strong: #d3cdc0;
+  --text-primary: #1a1917;
+  --text-secondary: #57534e;
+  --text-muted: #8a8378;
+  --accent: #4f46e5;
+  --accent-soft: rgba(79, 70, 229, 0.1);
+  --accent-hover: #4338ca;
+  --amber: #d97706;
+  --emerald: #059669;
+  --rose: #e11d48;
+}
+
+.dark {
+  --bg-app: #0d0f14;
+  --bg-surface: #13161f;
+  --bg-elevated: #1a1e2b;
+  --bg-hover: #222738;
+  --border-subtle: #232838;
+  --border-strong: #32394f;
+  --text-primary: #f1f3f9;
+  --text-secondary: #a4adc4;
+  --text-muted: #6c758f;
+  --accent: #818cf8;
+  --accent-soft: rgba(129, 140, 248, 0.14);
+  --accent-hover: #6366f1;
+  --amber: #f59e0b;
+  --emerald: #10b981;
+  --rose: #fb7185;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+html,
+body,
+#root {
+  height: 100%;
+  margin: 0;
+  padding: 0;
+  background-color: var(--bg-app);
+  color: var(--text-primary);
+  font-family: 'Inter', -apple-system, BlinkMacSystemFont, sans-serif;
+  -webkit-font-smoothing: antialiased;
+}
+
+.font-serif-editorial {
+  font-family: 'Newsreader', Georgia, 'Times New Roman', serif;
+}
+
+.font-mono-code {
+  font-family: 'JetBrains Mono', ui-monospace, SFMono-Regular, monospace;
+}
+
+/* Custom subtle scrollbars */
+::-webkit-scrollbar {
+  width: 7px;
+  height: 7px;
+}
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+::-webkit-scrollbar-thumb {
+  background: var(--border-strong);
+  border-radius: 999px;
+}
+::-webkit-scrollbar-thumb:hover {
+  background: var(--text-muted);
+}
+
+/* Editorial Markdown & Math Prose Styles */
+.athenaeum-prose {
+  font-size: 1.02rem;
+  line-height: 1.78;
+  color: var(--text-primary);
+}
+.athenaeum-prose.editorial-serif {
+  font-family: 'Newsreader', Georgia, serif;
+  font-size: 1.1rem;
+}
+.athenaeum-prose h1 {
+  font-size: 1.9rem;
+  font-weight: 700;
+  letter-spacing: -0.025em;
+  margin: 0.4rem 0 1rem;
+  line-height: 1.25;
+}
+.athenaeum-prose h2 {
+  font-size: 1.4rem;
+  font-weight: 650;
+  letter-spacing: -0.02em;
+  margin: 1.6rem 0 0.7rem;
+  padding-bottom: 0.35rem;
+  border-bottom: 1px solid var(--border-subtle);
+}
+.athenaeum-prose h3 {
+  font-size: 1.15rem;
+  font-weight: 600;
+  margin: 1.25rem 0 0.5rem;
+}
+.athenaeum-prose p {
+  margin: 0.75rem 0;
+}
+.athenaeum-prose ul,
+.athenaeum-prose ol {
+  margin: 0.75rem 0;
+  padding-left: 1.5rem;
+}
+.athenaeum-prose ul {
+  list-style-type: disc;
+}
+.athenaeum-prose ol {
+  list-style-type: decimal;
+}
+.athenaeum-prose li {
+  margin: 0.3rem 0;
+}
+.athenaeum-prose blockquote {
+  border-left: 3px solid var(--accent);
+  background: var(--bg-elevated);
+  padding: 0.6rem 1rem;
+  margin: 1rem 0;
+  border-radius: 0 0.5rem 0.5rem 0;
+  color: var(--text-secondary);
+}
+.athenaeum-prose code {
+  font-family: 'JetBrains Mono', monospace;
+  font-size: 0.86em;
+  background: var(--bg-elevated);
+  border: 1px solid var(--border-subtle);
+  padding: 0.12rem 0.38rem;
+  border-radius: 0.35rem;
+}
+.athenaeum-prose pre {
+  background: var(--bg-elevated);
+  border: 1px solid var(--border-subtle);
+  border-radius: 0.65rem;
+  padding: 0.9rem 1.1rem;
+  overflow-x: auto;
+  margin: 1rem 0;
+}
+.athenaeum-prose pre code {
+  background: transparent;
+  border: none;
+  padding: 0;
+}
+.athenaeum-prose hr {
+  border: none;
+  border-top: 1px solid var(--border-subtle);
+  margin: 1.5rem 0;
+}
+
+/* Mathematical Theorem / Proof Callout Environments */
+.math-env {
+  margin: 1.15rem 0;
+  padding: 1rem 1.2rem;
+  border-radius: 0.75rem;
+  border: 1px solid var(--border-subtle);
+  border-left-width: 4px;
+  background: var(--bg-elevated);
+}
+.math-env-header {
+  font-family: 'Inter', sans-serif;
+  font-size: 0.85rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  margin-bottom: 0.45rem;
+  display: flex;
+  align-items: center;
+  gap: 0.45rem;
+}
+.math-env-title {
+  text-transform: none;
+  font-weight: 600;
+  letter-spacing: 0;
+  color: var(--text-primary);
+}
+.math-env-theorem {
+  border-left-color: #6366f1;
+}
+.math-env-theorem .math-env-header {
+  color: #818cf8;
+}
+.math-env-definition {
+  border-left-color: #10b981;
+}
+.math-env-definition .math-env-header {
+  color: #10b981;
+}
+.math-env-lemma,
+.math-env-proposition,
+.math-env-corollary {
+  border-left-color: #8b5cf6;
+}
+.math-env-lemma .math-env-header,
+.math-env-proposition .math-env-header,
+.math-env-corollary .math-env-header {
+  color: #a78bfa;
+}
+.math-env-proof {
+  border-left-color: #64748b;
+  background: color-mix(in srgb, var(--bg-elevated) 55%, transparent);
+}
+.math-env-proof .math-env-header {
+  color: var(--text-secondary);
+  font-style: italic;
+  text-transform: none;
+  font-size: 0.92rem;
+}
+.math-env-proof-qed {
+  text-align: right;
+  font-size: 1.05rem;
+  color: var(--text-secondary);
+  margin-top: 0.25rem;
+  user-select: none;
+}
+.math-env-remark,
+.math-env-example {
+  border-left-color: #f59e0b;
+}
+.math-env-remark .math-env-header,
+.math-env-example .math-env-header {
+  color: #f59e0b;
+}
+
+/* Wikilinks */
+.wikilink-chip {
+  display: inline;
+  box-decoration-break: clone;
+  -webkit-box-decoration-break: clone;
+  color: var(--accent);
+  background: var(--accent-soft);
+  padding: 0.06em 0.34em;
+  border-radius: 0.32rem;
+  font-weight: 500;
+  cursor: pointer;
+  text-decoration: underline;
+  text-decoration-color: color-mix(in srgb, var(--accent) 42%, transparent);
+  text-underline-offset: 3px;
+  text-decoration-thickness: 1.5px;
+  transition: background 0.15s ease, text-decoration-color 0.15s ease;
+}
+.wikilink-chip:hover {
+  background: color-mix(in srgb, var(--accent) 22%, transparent);
+  text-decoration-color: var(--accent);
+}
+.wikilink-chip.missing {
+  color: var(--rose);
+  background: rgba(225, 29, 72, 0.1);
+  text-decoration: underline dashed var(--rose);
+}
+
+/* Inline Flashcard Highlight */
+.inline-card-pill {
+  display: inline;
+  box-decoration-break: clone;
+  -webkit-box-decoration-break: clone;
+  padding: 0.08em 0.42em;
+  border-radius: 0.35rem;
+  background: rgba(16, 185, 129, 0.12);
+  border: 1px solid rgba(16, 185, 129, 0.28);
+  font-size: 0.92em;
+}
+
+.katex-display {
+  overflow-x: auto;
+  overflow-y: hidden;
+  padding: 0.45rem 0;
+  margin: 0.6rem 0 !important;
+}

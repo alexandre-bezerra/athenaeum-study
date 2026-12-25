@@ -1,0 +1,18 @@
+{
+  "name": "Athenaeum — Estúdio Avançado de Estudos",
+  "short_name": "Athenaeum",
+  "description": "Sistema unificado local-first de estudos: Notas estilo Obsidian, LaTeX, FSRS, Banco de Questões, Leituras, Sessão 30/40/30 e Calendário.",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "background_color": "#0d0f14",
+  "theme_color": "#6366f1",
+  "icons": [
+    {
+      "src": "./icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}
