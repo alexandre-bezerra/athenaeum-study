@@ -30,6 +30,8 @@ import {
   runReminderTick,
 } from './lib/notifications';
 import { daysBetween, uid } from './lib/utils';
+import { initCloudSync } from './lib/syncEngine';
+import { CloudSyncButton } from './components/CloudSyncButton';
 import { CommandPalette } from './components/CommandPalette';
 import { FocusTimerBar } from './components/FocusTimerBar';
 import { ToastHub } from './components/ToastHub';
@@ -65,7 +67,11 @@ export default function App() {
   const notes = useLiveQuery(() => db.notes.toArray(), []) ?? [];
 
   useEffect(() => {
-    ensureSeedData().then(() => setReady(true));
+    let cleanupSync: (() => void) | undefined;
+    ensureSeedData().then(() => {
+      setReady(true);
+      cleanupSync = initCloudSync();
+    });
     registerServiceWorker();
 
     // Background reminder ticker (every 30s)
@@ -83,6 +89,7 @@ export default function App() {
 
     return () => {
       clearInterval(tick);
+      cleanupSync?.();
       navigator.serviceWorker?.removeEventListener('message', onSwMessage);
     };
   }, []);
@@ -328,6 +335,7 @@ export default function App() {
 
           <div className="flex items-center gap-2">
             <FocusTimerBar />
+            <CloudSyncButton />
 
             <button
               type="button"

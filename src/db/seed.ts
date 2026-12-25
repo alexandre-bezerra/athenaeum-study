@@ -1,4 +1,4 @@
-import { db } from './database';
+import { db, runWithoutSyncTracking } from './database';
 import { createInitialFSRSSnapshot } from '../lib/fsrsEngine';
 import { addDays, toDateKey } from '../lib/utils';
 import type {
@@ -17,6 +17,12 @@ import type {
 } from '../types/study';
 
 export async function ensureSeedData(): Promise<void> {
+  return runWithoutSyncTracking(async () => {
+    await ensureSeedDataInner();
+  });
+}
+
+async function ensureSeedDataInner(): Promise<void> {
   const settingsCount = await db.settings.count();
   if (settingsCount === 0) {
     const defaultSettings: AppSettings = {

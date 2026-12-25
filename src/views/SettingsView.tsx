@@ -1,17 +1,22 @@
-import React, { useRef } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
   Bell,
   BellRing,
+  Cloud,
+  CloudDownload,
   Database,
   Download,
   FileDown,
+  LogOut,
+  RefreshCw,
   RotateCcw,
   Settings,
+  ShieldCheck,
   Sliders,
   Upload,
 } from 'lucide-react';
 import { useLiveQuery } from 'dexie-react-hooks';
-import { db } from '../db/database';
+import { db, runWithoutSyncTracking } from '../db/database';
 import { ensureSeedData } from '../db/seed';
 import {
   getNotificationPermission,
@@ -19,11 +24,24 @@ import {
   requestBrowserNotificationPermission,
   sendBrowserNotification,
 } from '../lib/notifications';
+import {
+  forcePullFromCloud,
+  getSyncStatus,
+  signOutCloud,
+  subscribeSyncStatus,
+  syncNow,
+  type SyncStatusState,
+} from '../lib/syncEngine';
 import { downloadTextFile, toDateKey } from '../lib/utils';
 
 export const SettingsView: React.FC = () => {
   const settings = useLiveQuery(() => db.settings.get('default'), []);
   const fileInputRef = useRef<HTMLInputElement>(null);
+  const [syncState, setSyncState] = useState<SyncStatusState>(getSyncStatus());
+
+  useEffect(() => {
+    return subscribeSyncStatus(setSyncState);
+  }, []);
 
   if (!settings) return null;
 
@@ -151,33 +169,43 @@ export const SettingsView: React.FC = () => {
   };
 
   const handleResetDemo = async () => {
-    await db.transaction(
-      'rw',
-      [
-        db.subjects,
-        db.topics,
-        db.notes,
-        db.readings,
-        db.questions,
-        db.flashcards,
-        db.reviewLogs,
-        db.scheduleBlocks,
-        db.studySessions,
-      ],
-      async () => {
-        await db.subjects.clear();
-        await db.topics.clear();
-        await db.notes.clear();
-        await db.readings.clear();
-        await db.questions.clear();
-        await db.flashcards.clear();
-        await db.reviewLogs.clear();
-        await db.scheduleBlocks.clear();
-        await db.studySessions.clear();
-      }
-    );
-    await ensureSeedData();
-    pushToast('Base restaurada para os exemplos iniciais!', undefined, 'info');
+    await runWithoutSyncTracking(async () => {
+      await db.transaction(
+        'rw',
+        [
+          db.subjects,
+          db.topics,
+          db.notes,
+          db.readings,
+          db.questions,
+          db.flashcards,
+          db.reviewLogs,
+          db.scheduleBlocks,
+          db.studySessions,
+          db.guidedSessions,
+          db.gaps,
+          db.ritualLogs,
+          db.syncLedger,
+        ],
+        async () => {
+          await db.subjects.clear();
+          await db.topics.clear();
+          await db.notes.clear();
+          await db.readings.clear();
+          await db.questions.clear();
+          await db.flashcards.clear();
+          await db.reviewLogs.clear();
+          await db.scheduleBlocks.clear();
+          await db.studySessions.clear();
+          await db.guidedSessions.clear();
+          await db.gaps.clear();
+          await db.ritualLogs.clear();
+          await db.syncLedger.clear();
+        }
+      );
+      await ensureSeedData();
+    });
+    pushToast('Base local restaurada para os exemplos iniciais!', 'Seus dados na nuvem permanecem intactos.', 'info');
   };
 
   return (
@@ -191,6 +219,67 @@ export const SettingsView: React.FC = () => {
           Seus dados vivem 100% localmente no IndexedDB do navegador, com backup completo em JSON e Markdown compatível com Obsidian.
         </p>
       </div>
+
+      {/* Supabase Cloud-First Sync */}
+      <section className="rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-5 space-y-4">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="flex items-center gap-2">
+            <Cloud className="h-4 w-4 text-indigo-400" />
+            <h2 className="text-sm font-bold uppercase tracking-wider text-[var(--text-primary)]">
+              Sincronização em Nuvem (Supabase · Cloud-First)
+            </h2>
+          </div>
+          <span
+            className={`rounded-lg px-2.5 py-1 text-[11px] font-semibold ${
+              syncState.user
+                ? 'bg-emerald-500/15 text-emerald-400'
+                : 'bg-[var(--bg-elevated)] text-[var(--text-muted)]'
+            }`}
+          >
+            {syncState.user ? `Conectado: ${syncState.user.email}` : 'Somente Local (use o botão Nuvem no topo)'}
+          </span>
+        </div>
+
+        <div className="flex items-start gap-2 rounded-xl border border-emerald-500/20 bg-emerald-500/5 p-3 text-xs text-[var(--text-secondary)]">
+          <ShieldCheck className="mt-0.5 h-4 w-4 shrink-0 text-emerald-400" />
+          <span>
+            Prioridade absoluta à nuvem: toda sincronização executa <strong>Pull antes de Push</strong>,
+            os dados demo de dispositivos novos nunca sobem por cima da sua conta e a função SQL no
+            Supabase rejeita qualquer alteração com timestamp mais antigo que a versão da nuvem.
+          </span>
+        </div>
+
+        {syncState.user && (
+          <div className="flex flex-wrap items-center gap-2.5 text-xs">
+            <button
+              type="button"
+              disabled={syncState.phase === 'syncing'}
+              onClick={() => syncNow({ silent: false })}
+              className="inline-flex items-center gap-1.5 rounded-xl bg-[var(--accent)] px-4 py-2 font-semibold text-white hover:bg-[var(--accent-hover)] disabled:opacity-50 cursor-pointer"
+            >
+              <RefreshCw className={`h-3.5 w-3.5 ${syncState.phase === 'syncing' ? 'animate-spin' : ''}`} />
+              Sincronizar Agora ({syncState.pendingCount} pendente{syncState.pendingCount === 1 ? '' : 's'})
+            </button>
+            <button
+              type="button"
+              disabled={syncState.phase === 'syncing'}
+              onClick={() => forcePullFromCloud()}
+              className="inline-flex items-center gap-1.5 rounded-xl border border-[var(--border-strong)] bg-[var(--bg-elevated)] px-4 py-2 font-semibold text-[var(--text-primary)] hover:border-emerald-500 cursor-pointer"
+            >
+              <CloudDownload className="h-3.5 w-3.5 text-emerald-400" />
+              Baixar Tudo da Nuvem (Descartar Local)
+            </button>
+            <button
+              type="button"
+              onClick={() => signOutCloud()}
+              className="inline-flex items-center gap-1.5 rounded-xl border border-rose-500/30 bg-rose-500/10 px-3.5 py-2 font-semibold text-rose-400 hover:bg-rose-500/20 cursor-pointer"
+            >
+              <LogOut className="h-3.5 w-3.5" />
+              Sair
+            </button>
+          </div>
+        )}
+      </section>
 
       {/* Browser Notifications */}
       <section className="rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-5 space-y-4">

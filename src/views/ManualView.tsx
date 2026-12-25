@@ -108,7 +108,7 @@ const SECTIONS: ManualSection[] = [
       'Rituais guiados: Triagem Diária (5 min), Fechamento de Sessão (3 min), Calibração Semanal (15 min) e Auditoria Mensal de Transferência.',
       'Calendário: mostra seus blocos time-blocked + carga projetada do FSRS por dia + exportação .ics.',
       'Notificações do navegador: lembretes antes de blocos agendados, lembrete diário FSRS, alerta de rascunhos parados e fim de Pomodoro.',
-      'Propriedade total: tudo fica no IndexedDB local; faça backup completo (.json) ou exporte seu cofre em Markdown (.md) em Configurações.',
+      'Propriedade total + Nuvem Cloud-First (Supabase): funciona 100% offline no IndexedDB e, ao entrar com sua conta no botão Nuvem, sempre baixa da nuvem antes de enviar e bloqueia no banco qualquer gravação vinda de aba desatualizada.',
     ],
   },
 ];
