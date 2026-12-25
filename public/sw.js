@@ -1,4 +1,4 @@
-const CACHE_NAME = 'athenaeum-v4-shell';
+const CACHE_NAME = 'athenaeum-v5-shell';
 const CORE_ASSETS = ['./', './index.html', './manifest.json', './icon.svg'];
 
 self.addEventListener('install', (event) => {

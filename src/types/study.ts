@@ -83,6 +83,7 @@ export interface Reading {
   kind: ReadingKind;
   status: ReadingStatus;
   subjectId?: string;
+  subjectIds?: string[];
   totalUnits: number;
   currentUnit: number;
   unitLabel: string; // 'págs', 'capítulos', 'min', '%'

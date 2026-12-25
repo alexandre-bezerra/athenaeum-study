@@ -46,9 +46,11 @@ export const GraphView: React.FC<GraphViewProps> = ({ onNavigate }) => {
     const filteredNotes = notes.filter(
       (n) => filterSubject === 'all' || n.subjectId === filterSubject
     );
-    const filteredReadings = readings.filter(
-      (r) => filterSubject === 'all' || r.subjectId === filterSubject
-    );
+    const filteredReadings = readings.filter((r) => {
+      if (filterSubject === 'all') return true;
+      const ids = r.subjectIds && r.subjectIds.length > 0 ? r.subjectIds : r.subjectId ? [r.subjectId] : [];
+      return ids.includes(filterSubject);
+    });
 
     const titleToId = new Map(filteredNotes.map((n) => [n.title.toLowerCase(), n.id]));
     const simNodes: SimNode[] = [];

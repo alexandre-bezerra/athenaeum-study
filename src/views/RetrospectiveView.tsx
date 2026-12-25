@@ -258,9 +258,18 @@ export const RetrospectiveView: React.FC = () => {
     for (const n of allNotes) {
       await db.notes.update(n.id, { subjectId: undefined, topicId: undefined });
     }
-    const allReadings = await db.readings.where('subjectId').equals(subId).toArray();
+    const allReadings = await db.readings.toArray();
     for (const r of allReadings) {
-      await db.readings.update(r.id, { subjectId: undefined });
+      const hasInList = r.subjectIds?.includes(subId);
+      if (r.subjectId === subId || hasInList) {
+        const nextIds = (r.subjectIds ?? (r.subjectId ? [r.subjectId] : [])).filter(
+          (id) => id !== subId
+        );
+        await db.readings.update(r.id, {
+          subjectId: nextIds[0],
+          subjectIds: nextIds,
+        });
+      }
     }
     const allCards = await db.flashcards.where('subjectId').equals(subId).toArray();
     for (const c of allCards) {
